@@ -125,11 +125,18 @@ class Cell:
         return f"results/ablations/{_slug(self.axis)}/{self.slug}.json"
 
     def train_argv(self, max_tokens: int | None = None) -> list[str]:
-        """The ``python -m r52.train`` argument vector for this cell."""
+        """The ``python -m r52.train`` argument vector for this cell.
+
+        The budget goes in twice. ``-o train.max_tokens=N`` lays the LR schedule (warmup,
+        then the WSD cooldown) over exactly this cell's tokens. ``--max-tokens N`` on its own
+        is only an early stop on top of the config's schedule (see ``r52/train.py``), so a
+        cell whose budget differs from its config's ``train.max_tokens`` would stop part-way
+        through its cooldown, or before it starts.
+        """
         argv = [self.config, "--run-name", self.run_name]
         budget = max_tokens if max_tokens is not None else self.max_tokens
         if budget:
-            argv += ["--max-tokens", str(int(budget))]
+            argv += ["--max-tokens", str(int(budget)), "-o", f"train.max_tokens={int(budget)}"]
         for o in self.overrides:
             argv += ["-o", o]
         return argv

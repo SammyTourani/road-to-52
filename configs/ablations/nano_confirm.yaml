@@ -14,7 +14,9 @@
 # three cells is two or three nights; do not queue more than that behind a headline run.
 #
 # `data:` is overridden per cell by r52/ablate/matrix.py -- run the axis with
-#   scripts/ablate.sh corpus --config configs/ablations/nano_confirm.yaml
+#   scripts/ablate.sh corpus --config configs/ablations/nano_confirm.yaml -- --max-tokens 200000000
+# The corpus axis budgets 100M tokens per cell unless told otherwise, and that budget (not
+# `train.max_tokens` below) is what the cell's LR schedule is laid out over.
 name: nano_confirm
 
 model:
