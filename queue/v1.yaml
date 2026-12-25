@@ -131,7 +131,9 @@
 
 - id: rung0-eval-full
   needs_gpu: false
-  cmd: &rung0_eval_cmd "scripts/eval.sh runs/gpt2-124m-mac/ckpt/best full"
+  # eval.sh records results under the run name ("gpt2-124m-mac") unless R52_MODEL_ID says
+  # otherwise, and r52/bar/gap.py silently drops any model id that is not in bar.yaml.
+  cmd: &rung0_eval_cmd "R52_MODEL_ID=r52-gpt2-124m-mac scripts/eval.sh runs/gpt2-124m-mac/ckpt/best full"
   resume_cmd: *rung0_eval_cmd
   done_when:
     files:
@@ -177,7 +179,8 @@
 
 - id: nano-eval
   needs_gpu: false
-  cmd: &nano_eval_cmd "scripts/eval.sh runs/nano-a/ckpt/best full"
+  # bar.yaml's id for this run; see rung0-eval-full.
+  cmd: &nano_eval_cmd "R52_MODEL_ID=r52-nano-30m scripts/eval.sh runs/nano-a/ckpt/best full"
   resume_cmd: *nano_eval_cmd
   done_when:
     files:

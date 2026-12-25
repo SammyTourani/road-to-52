@@ -164,6 +164,21 @@ def test_real_queue_v1_yaml_is_well_formed_and_matches_the_design() -> None:
         assert by_id[jid].needs_gpu is False
 
 
+def test_v1_eval_jobs_record_under_the_bar_yaml_model_ids() -> None:
+    # scripts/eval.sh defaults the model id to the run name ("gpt2-124m-mac", "nano-a"), and
+    # r52/bar/gap.py's merge_local drops every score whose model id bar.yaml does not know,
+    # so without these the Rung 0 and Run A numbers never reach results/GAP.md.
+    from r52.bar import gap
+
+    bar_ids = {m.id for m in gap.load_bar().models}
+    by_id = {j.id: j for j in rq.load_jobs(REPO / "queue" / "v1.yaml")}
+    for job_id, model_id in (("rung0-eval-full", "r52-gpt2-124m-mac"), ("nano-eval", "r52-nano-30m")):
+        assert model_id in bar_ids
+        job = by_id[job_id]
+        for cmd in (job.cmd, job.resume_cmd):
+            assert cmd is not None and f"R52_MODEL_ID={model_id} scripts/eval.sh" in cmd, job_id
+
+
 # --------------------------------------------------------------------------------------
 # done_when predicates
 # --------------------------------------------------------------------------------------
