@@ -121,7 +121,7 @@
   # this run is gone AND ckpt/best exists" is the correct done condition either way the run
   # ends (max_tokens, target_val_loss, or a clean `kill -TERM` -- r52/train.py `Trainer.run`
   # always does one final validate+save before exiting).
-  cmd: "python -m r52.queue wait-pid runs/gpt2-124m-mac/train.pid && test -e runs/gpt2-124m-mac/ckpt/best"
+  cmd: ".venv/bin/python -m r52.queue wait-pid runs/gpt2-124m-mac/train.pid && test -e runs/gpt2-124m-mac/ckpt/best"
   resume_cmd: null
   done_when:
     pid_dead: runs/gpt2-124m-mac/train.pid
@@ -163,11 +163,11 @@
   # (exit 1) is swallowed and wait-pid re-attaches by PID instead.
   cmd: >-
     (scripts/train.sh configs/nano_30m.yaml nano-a || true) &&
-    python -m r52.queue wait-pid runs/nano-a/train.pid &&
+    .venv/bin/python -m r52.queue wait-pid runs/nano-a/train.pid &&
     test -e runs/nano-a/ckpt/best
   resume_cmd: >-
     (scripts/train.sh configs/nano_30m.yaml nano-a --resume || true) &&
-    python -m r52.queue wait-pid runs/nano-a/train.pid &&
+    .venv/bin/python -m r52.queue wait-pid runs/nano-a/train.pid &&
     test -e runs/nano-a/ckpt/best
   done_when:
     pid_dead: runs/nano-a/train.pid
@@ -228,7 +228,7 @@
   # docs/DEVIATIONS.md "job queue".
   cmd: &nano_sft_cmd >-
     (scripts/sft.sh configs/posttrain/sft_nano.yaml nano-sft --init-from runs/nano-m1/ckpt/best || true) &&
-    python -m r52.queue wait-pid runs/nano-sft/sft.pid &&
+    .venv/bin/python -m r52.queue wait-pid runs/nano-sft/sft.pid &&
     test -e runs/nano-sft/ckpt/best
   resume_cmd: *nano_sft_cmd
   done_when:
@@ -279,7 +279,7 @@
   # (checked directly), so the retry is a full restart.
   cmd: &nano_rl_cmd >-
     (scripts/rl.sh configs/posttrain/rl_nano.yaml nano-rl --model models/r52-nano-30m-sft-mlx || true) &&
-    python -m r52.queue wait-pid runs/nano-rl/rl.pid &&
+    .venv/bin/python -m r52.queue wait-pid runs/nano-rl/rl.pid &&
     test -e runs/nano-rl/final/model.safetensors
   resume_cmd: *nano_rl_cmd
   done_when:

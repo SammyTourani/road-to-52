@@ -488,6 +488,21 @@ def test_wait_pid_blocks_until_the_process_exits(tmp_path: Path) -> None:
     assert elapsed >= 0.3, "returned before the process actually exited"
 
 
+def test_v1_commands_never_call_a_bare_python() -> None:
+    # scripts/queue.sh starts the supervisor as .venv/bin/python without activating the venv,
+    # so a job's `python` is whatever is on the user's PATH: absent on stock macOS, or one
+    # without PyYAML (r52.queue imports it). rung0-wait failing that way is final (no
+    # resume_cmd) and blocks every job after it while Rung 0 keeps training.
+    for job in rq.load_jobs(REPO / "queue" / "v1.yaml"):
+        for cmd in (job.cmd, job.resume_cmd):
+            if cmd is None:
+                continue
+            words = cmd.replace("(", " ").replace(")", " ").split()
+            assert "python" not in words and "python3" not in words, (job.id, cmd)
+            if "r52.queue" in words:
+                assert words[words.index("r52.queue") - 2] == ".venv/bin/python", (job.id, cmd)
+
+
 # --------------------------------------------------------------------------------------
 # Rendering: --dry-run and `status`
 # --------------------------------------------------------------------------------------
