@@ -46,7 +46,7 @@ written, so a job whose ``cmd`` is just ``scripts/train.sh ...`` would look "don
 supervisor within a second. Every job wrapping one of them instead reads, as shell:
 
     (scripts/train.sh configs/nano_30m.yaml nano-a || true) && \\
-        python -m r52.queue wait-pid runs/nano-a/train.pid && \\
+        .venv/bin/python -m r52.queue wait-pid runs/nano-a/train.pid && \\
         test -e runs/nano-a/ckpt/best
 
 ``|| true`` matters for restart-safety: if the queue (or its host) restarted while this job
