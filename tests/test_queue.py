@@ -17,6 +17,7 @@ guard's behaviour opt back in explicitly.
 
 from __future__ import annotations
 
+import json
 import subprocess
 import threading
 import time
@@ -227,6 +228,70 @@ def test_done_when_bad_shape_raises(tmp_path: Path) -> None:
         rq.is_done(rq.Job(id="x", cmd="true", done_when=123), tmp_path)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="none of"):
         rq.is_done(rq.Job(id="x", cmd="true", done_when={}), tmp_path)
+
+
+def _write_log(path: Path, *records: dict | str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join((r if isinstance(r, str) else json.dumps(r)) + "\n" for r in records))
+
+
+def test_done_when_finished_needs_a_completed_end_record(tmp_path: Path) -> None:
+    job = rq.Job(id="x", cmd="true", done_when={"file": "ckpt/best", "finished": "log.jsonl"})
+    log = tmp_path / "log.jsonl"
+    (tmp_path / "ckpt").mkdir()
+    (tmp_path / "ckpt" / "best").write_text("x")  # written at the first validation
+    assert not rq.is_done(job, tmp_path)  # no log at all
+
+    # SIGKILL / OOM kill / exception after the first validation: no `end` record.
+    _write_log(log, {"event": "start"}, {"event": "val", "step": 250})
+    assert not rq.is_done(job, tmp_path)
+    # The queue's own timeout (or a hand `kill -TERM`): a clean save, then a signal `end`.
+    _write_log(log, {"event": "start"}, {"event": "end", "reason": "signal:SIGTERM"})
+    assert not rq.is_done(job, tmp_path)
+    _write_log(log, {"event": "start"}, {"event": "end", "reason": "stopped"})
+    assert not rq.is_done(job, tmp_path)
+
+    for reason in ("max_tokens", "max_steps", "max_hours", "target_val_loss", "done"):
+        _write_log(log, {"event": "start"}, {"event": "end", "reason": reason})
+        assert rq.is_done(job, tmp_path), reason
+
+
+def test_done_when_finished_reads_the_latest_run_in_an_appended_log(tmp_path: Path) -> None:
+    job = rq.Job(id="x", cmd="true", done_when={"finished": "log.jsonl"})
+    log = tmp_path / "log.jsonl"
+    stopped = {"event": "end", "reason": "signal:SIGTERM"}
+    finished = {"event": "end", "reason": "max_tokens"}
+    # Interrupted, then resumed to completion: done.
+    _write_log(log, {"event": "start"}, stopped, {"event": "start"}, finished)
+    assert rq.is_done(job, tmp_path)
+    # Finished once, then resumed again and killed mid-line: the latest run did not finish.
+    _write_log(log, {"event": "start"}, finished, {"event": "start"}, '{"event": "tra')
+    assert not rq.is_done(job, tmp_path)
+
+
+def test_a_training_run_stopped_after_its_first_validation_is_retried(tmp_path: Path) -> None:
+    # The nano-pretrain shape: the first attempt leaves ckpt/best behind but is interrupted.
+    stop = json.dumps({"event": "end", "reason": "signal:SIGTERM"})
+    done = json.dumps({"event": "end", "reason": "max_tokens"})
+    job = rq.Job(
+        id="train",
+        cmd=f"mkdir -p ckpt/best && echo '{stop}' >> log.jsonl",
+        resume_cmd=f"echo '{done}' >> log.jsonl",
+        done_when={"file": "ckpt/best", "finished": "log.jsonl"},
+    )
+    state = _drive([job], tmp_path)
+    assert state["train"]["status"] == "done"
+    assert state["train"]["attempts"] == 2
+
+
+def test_v1_training_jobs_wait_for_a_finished_run_not_just_ckpt_best() -> None:
+    by_id = {j.id: j for j in rq.load_jobs(REPO / "queue" / "v1.yaml")}
+    for job_id, run in (("nano-pretrain", "nano-a"), ("nano-midtrain", "nano-m1"),
+                        ("nano-sft", "nano-sft")):
+        done_when = by_id[job_id].done_when
+        assert isinstance(done_when, dict), job_id
+        assert done_when.get("finished") == f"runs/{run}/log.jsonl", job_id
+        assert done_when.get("file") == f"runs/{run}/ckpt/best", job_id
 
 
 # --------------------------------------------------------------------------------------

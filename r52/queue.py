@@ -29,6 +29,15 @@ dict whose keys are ANDed together:
     glob: <pattern>                  glob must match >= 1 path
     files: [<path>, ...]             every path must exist
     pid_dead: <pidfile>              the pidfile is missing, unreadable, or names a dead pid
+    finished: <log.jsonl>            the trainer's log shows its latest run reaching its
+                                      budget: the last ``start`` record is followed by an
+                                      ``end`` record whose ``reason`` is not ``signal:*`` or
+                                      ``stopped``
+
+``finished`` is what separates a training run that completed from one that merely left a
+``ckpt/best`` behind. ``ckpt/best`` is written at the first validation, so a crash, an OOM
+kill, or the queue's own timeout (SIGTERM, which the trainer answers with a clean save and
+``reason: signal:SIGTERM``) would otherwise all count as done and skip the retry.
 
 ``done_when`` is the single source of truth for "did this job succeed": it is checked BEFORE
 a job is launched (so work the planner already did by hand, or a previous queue run already
@@ -244,6 +253,33 @@ def _pid_dead(root: Path, pidfile: str) -> bool:
     return not pid_alive(pid)
 
 
+def _run_finished(root: Path, log: str) -> bool:
+    """True iff ``log`` (an ``r52.train`` / ``r52.posttrain.sft`` ``log.jsonl``) ends finished.
+
+    Both trainers append a ``start`` record each time a run or a resume begins and an ``end``
+    record with a ``reason`` when it exits through its own loop. A SIGKILL, an OOM kill or an
+    exception writes no ``end``; a SIGINT/SIGTERM writes one with ``reason: signal:<NAME>``.
+    """
+    try:
+        lines = _resolve(root, log).read_text().splitlines()
+    except OSError:
+        return False
+    finished = False
+    for line in lines:
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue  # a line cut short by a kill mid-write
+        if not isinstance(rec, dict):
+            continue
+        if rec.get("event") == "start":
+            finished = False
+        elif rec.get("event") == "end":
+            reason = str(rec.get("reason") or "")
+            finished = bool(reason) and not reason.startswith("signal:") and reason != "stopped"
+    return finished
+
+
 def is_done(job: Job, root: Path) -> bool:
     return _check_predicate(job.done_when, root)
 
@@ -261,8 +297,12 @@ def _check_predicate(done_when: str | dict[str, Any], root: Path) -> bool:
             checks.append(all(_file_exists(root, f) for f in done_when["files"]))
         if "pid_dead" in done_when:
             checks.append(_pid_dead(root, done_when["pid_dead"]))
+        if "finished" in done_when:
+            checks.append(_run_finished(root, done_when["finished"]))
         if not checks:
-            raise ValueError(f"done_when dict has none of file/glob/files/pid_dead: {done_when!r}")
+            raise ValueError(
+                f"done_when dict has none of file/glob/files/pid_dead/finished: {done_when!r}"
+            )
         return all(checks)
     raise ValueError(f"done_when must be a string or a dict, got {done_when!r}")
 
@@ -590,6 +630,8 @@ def _done_when_str(done_when: str | dict[str, Any]) -> str:
         parts.append(f"glob={done_when['glob']}")
     if "files" in done_when:
         parts.append(f"files[{len(done_when['files'])}]={done_when['files'][0]},...")
+    if "finished" in done_when:
+        parts.append(f"finished={done_when['finished']}")
     return " & ".join(parts)
 
 

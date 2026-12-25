@@ -169,9 +169,12 @@
     (scripts/train.sh configs/nano_30m.yaml nano-a --resume || true) &&
     python -m r52.queue wait-pid runs/nano-a/train.pid &&
     test -e runs/nano-a/ckpt/best
+  # `finished` and not just ckpt/best: ckpt/best exists from step 250, so without it a crash,
+  # an OOM kill or this job's own timeout would count as done and the --resume never runs.
   done_when:
     pid_dead: runs/nano-a/train.pid
     file: runs/nano-a/ckpt/best
+    finished: runs/nano-a/log.jsonl
   timeout_h: 24   # measured ~8.5h at this scale/token budget (docs/ABLATIONS.md); generous margin
   after: [rung0-wait, rung0-eval-full, rung0-export]
 
@@ -216,7 +219,9 @@
   resume_cmd: >-
     nice -n 10 .venv/bin/python -m r52.posttrain.midtrain configs/posttrain/midtrain_nano_train.yaml
     --resume --run-name nano-m1
-  done_when: runs/nano-m1/ckpt/best
+  done_when:
+    file: runs/nano-m1/ckpt/best
+    finished: runs/nano-m1/log.jsonl   # see nano-pretrain
   timeout_h: 4   # 50M tokens, ~1/8 of nano-a's budget
   after: [nano-export, nano-eval, prep-midtrain-data]
 
@@ -234,6 +239,7 @@
   done_when:
     pid_dead: runs/nano-sft/sft.pid
     file: runs/nano-sft/ckpt/best
+    finished: runs/nano-sft/log.jsonl   # see nano-pretrain
   timeout_h: 4
   after: [nano-midtrain, prep-sft-data]
 
