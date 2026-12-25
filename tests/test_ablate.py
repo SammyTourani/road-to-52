@@ -339,13 +339,36 @@ def test_train_argv_is_a_runnable_command() -> None:
     assert argv[0] == "configs/ablations/tiny_abl.yaml"
     assert argv[1:3] == ["--run-name", "abl-corpus-dclm"]
     assert "--max-tokens" in argv
-    assert argv.count("-o") == len(cell.overrides)
+    # The cell's own overrides plus the one that sets the schedule's token budget.
+    assert argv.count("-o") == len(cell.overrides) + 1
     # It must parse as `r52.train`'s own CLI.
     from r52.train import build_parser
 
     args = build_parser().parse_args(argv)
     assert args.run_name == "abl-corpus-dclm"
     assert args.max_tokens == matrix.CORPUS_TOKENS
+
+
+@pytest.mark.parametrize("config", ["configs/ablations/tiny_abl.yaml",
+                                    "configs/ablations/nano_confirm.yaml"])
+def test_train_argv_budget_sets_the_lr_schedule_not_just_an_early_stop(config: str) -> None:
+    # `r52.train --max-tokens` stops the run but leaves the LR schedule on the config's own
+    # `train.max_tokens`. nano_confirm's config says 200M while the corpus axis budgets 100M,
+    # so without the override the run stopped at step 1526 of a 3051-step schedule whose
+    # cooldown starts at step 1830: the LR never decayed at all.
+    from r52.config import apply_overrides, load_config
+    from r52.train import build_parser
+
+    cells = [
+        (matrix.axis("corpus", config=config).cell("dclm"), None),
+        # The tokenizer axis converts its byte budget to tokens at run time.
+        (matrix.axis("tokenizer", config=config).cell("own-32k"), 90_517_241),
+    ]
+    for cell, budget in cells:
+        args = build_parser().parse_args(cell.train_argv(budget))
+        cfg = apply_overrides(load_config(REPO / args.config), args.override)
+        assert cfg.train.max_tokens == args.max_tokens
+        assert cfg.total_steps() == args.max_tokens // cfg.train.tokens_per_step
 
 
 def test_matrix_cli_prints_and_dumps() -> None:
